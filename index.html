@@ -4667,6 +4667,43 @@ function daily(){const d=new Date().toDateString(),y=new Date(Date.now()-864e5).
 show(`<h2>Daily reward</h2><p>Day ${n} streak</p><h1>${inr(pay)}</h1><p><small>${done?'Collected. Come back tomorrow.':'Come back every day; it grows for 7 days.'}</small></p>`,[...(done?[]:[['Collect',()=>{S.coins+=pay;S.last=d;S.streak=n;save();daily()},1]]),['Back',menu]])}
 let lastSave=0;function track(dt){if(state!='play'||!G||G.down)return;S.km+=Math.abs(me.v)*dt/1000;S.secs+=dt;if((lastSave+=dt)>5){lastSave=0;grant();save()}}
 addEventListener('pagehide',save);document.addEventListener('visibilitychange',()=>{if(document.hidden)save()});
+/* ---- visual and audio polish only: reads the game, never changes driving or rules ---- */
+let FX=null;
+function fxInit(){const soft=canv(64,64,1,g=>{const q=g.createRadialGradient(32,32,0,32,32,32);q.addColorStop(0,'#fff');q.addColorStop(.5,'#ffffff66');q.addColorStop(1,'#fff0');g.fillStyle=q;g.fillRect(0,0,64,64)});
+const pool=Array.from({length:touch?24:70},()=>{const m=new T.Sprite(new T.SpriteMaterial({map:soft,transparent:true,depthWrite:false}));m.visible=false;scene.add(m);return{m,t:1,life:1,v:new T.Vector3()}});
+const flare=[-.65,.65].map(q=>{const m=new T.Sprite(new T.SpriteMaterial({map:soft,color:0xfff2d0,blending:T.AdditiveBlending,transparent:true,depthWrite:false}));m.scale.setScalar(.8);m.userData.q=q;m.visible=false;scene.add(m);return m});
+const vig=document.createElement('div');vig.style.cssText='position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,#0000 55%,#00000059 100%)';ren.domElement.after(vig);
+if(!touch){ren.shadowMap.type=T.PCFSoftShadowMap;scene.traverse(o=>{if(o.material)[].concat(o.material).forEach(m=>m.needsUpdate=true)})}
+return{pool,flare,vig,next:0,hits:0,emit:0,look:0,fov:cam.fov,audio:null}}
+/* surface relief: turn each existing bump texture into a true normal map, once */
+const relief=new Map();
+function normalFrom(tex){if(relief.has(tex))return relief.get(tex);let out=null;try{const n=256,c=document.createElement('canvas');c.width=c.height=n;const g=c.getContext('2d');g.drawImage(tex.image,0,0,n,n);const a=g.getImageData(0,0,n,n).data,d=g.createImageData(n,n),h=(x,y)=>a[(((y+n)%n)*n+(x+n)%n)*4]/255;
+for(let y=0;y<n;y++)for(let x=0;x<n;x++){const i=(y*n+x)*4,dx=(h(x-1,y)-h(x+1,y))*2,dy=(h(x,y+1)-h(x,y-1))*2,l=Math.hypot(dx,dy,1);d.data[i]=(dx/l*.5+.5)*255;d.data[i+1]=(dy/l*.5+.5)*255;d.data[i+2]=(1/l*.5+.5)*255;d.data[i+3]=255}
+g.putImageData(d,0,0);out=new T.CanvasTexture(c);out.wrapS=out.wrapT=T.RepeatWrapping;out.repeat.copy(tex.repeat);out.anisotropy=8}catch(e){}relief.set(tex,out);return out}
+/* sharper ground textures and glossy clear-coat paint on the player's car */
+function fxSurfaces(){scene.traverse(o=>{if(!o.isMesh)return;const m=o.material;if(!m||Array.isArray(m))return;if(m.map&&m.map.anisotropy<8){m.map.anisotropy=8;m.map.needsUpdate=!!m.map.image}
+if(m.bumpMap&&m.bumpMap.image&&!m.normalMap){const n=normalFrom(m.bumpMap);if(n){m.normalMap=n;m.normalScale.set(.6,.6);m.needsUpdate=true}}});
+if(mesh&&!mesh.userData.gloss&&!touch)mesh.traverse(o=>{const m=o.material;if(!o.isMesh||!m||m.type!='MeshStandardMaterial'||m.transparent)return;const c=m.color,h={};c.getHSL(h);if(h.s<.4&&h.l<.5)return;mesh.userData.gloss=1;
+const q=new T.MeshPhysicalMaterial();T.MeshStandardMaterial.prototype.copy.call(q,m);q.defines={STANDARD:'',PHYSICAL:''};q.clearcoat=1;q.clearcoatRoughness=.06;q.roughness=Math.min(q.roughness,.4);o.material=q})}
+function puff(x,y,z,color,life,size,spark){const q=FX.pool[FX.next=(FX.next+1)%FX.pool.length],m=q.m.material;q.t=0;q.life=life;q.size=size;q.spark=spark;q.m.visible=true;q.m.position.set(x,y,z);m.color.set(color);
+const blend=spark?T.AdditiveBlending:T.NormalBlending;if(m.blending!=blend){m.blending=blend;m.needsUpdate=true}
+q.v.set((Math.random()-.5)*(spark?7:1),spark?1+Math.random()*4:.4+Math.random()*.6,(Math.random()-.5)*(spark?7:1))}
+function fxSound(speed,skid){if(!ac)return;if(!FX.audio){const buf=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate),d=buf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+const layer=(type,f,Q)=>{const s=ac.createBufferSource(),flt=ac.createBiquadFilter(),g=ac.createGain();s.buffer=buf;s.loop=true;flt.type=type;flt.frequency.value=f;flt.Q.value=Q;g.gain.value=0;s.connect(flt).connect(g).connect(out);s.start();return g};
+FX.audio={wind:layer('lowpass',500,.5),tyre:layer('bandpass',1500,9),city:layer('lowpass',220,.7)}}
+const t=ac.currentTime,play=state=='play';FX.audio.wind.gain.setTargetAtTime(play?Math.min(.16,speed*speed/22000):0,t,.2);FX.audio.tyre.gain.setTargetAtTime(skid?.22:0,t,.06);FX.audio.city.gain.setTargetAtTime(play?.05:0,t,.8)}
+function fxTick(dt){FX=FX||fxInit();const low=(S.gfx??1)==0,play=state=='play'&&G&&!gar,speed=play?Math.abs(me.v):0;
+if((FX.look-=dt)<0){FX.look=2;fxSurfaces()}
+FX.vig.style.display=low||gar?'none':'block';
+const fwd=play?[Math.sin(me.h),Math.cos(me.h)]:[0,1],brake=play&&(keys.Space||((keys.KeyS||keys.ArrowDown)&&me.v>0)),turning=play&&Math.abs(me.steer||0)>.22&&speed>16,skid=(brake&&speed>9)||turning;
+if(play&&!low){const y=H(me.x,me.z),rear=q=>[me.x-fwd[0]*1.7+fwd[1]*q,me.z-fwd[1]*1.7-fwd[0]*q];
+if((FX.emit-=dt)<0){FX.emit=.035;if(skid)for(const q of[-.8,.8]){const[x,z]=rear(q);puff(x,y+.25,z,0xc9cdd2,.9,.7)}else if(speed>20){const[x,z]=rear(Math.random()<.5?-.8:.8);puff(x,y+.15,z,0x9b9288,.6,.45)}}
+if(G.hits>FX.hits)for(let i=0;i<18;i++)puff(me.x+fwd[0]*2,y+.6,me.z+fwd[1]*2,0xffa630,.5,.16,true)}
+FX.hits=play?G.hits:0;
+for(const q of FX.pool){if(!q.m.visible)continue;q.t+=dt;const u=q.t/q.life;if(u>=1){q.m.visible=false;continue}q.m.position.addScaledVector(q.v,dt);if(q.spark)q.v.y-=14*dt;q.m.scale.setScalar(q.spark?q.size:q.size*(1+u*2.5));q.m.material.opacity=(q.spark?1:.32)*(1-u)}
+FX.flare.forEach(m=>{m.visible=play&&night>0;if(m.visible){const q=m.userData.q;m.position.set(me.x+fwd[0]*2.2+fwd[1]*q,.65+H(me.x,me.z),me.z+fwd[1]*2.2-fwd[0]*q)}});
+const fov=FX.fov+(low?0:Math.min(9,speed*.14));if(Math.abs(cam.fov-fov)>.05){cam.fov+=(fov-cam.fov)*Math.min(1,dt*3);cam.updateProjectionMatrix()}
+fxSound(speed,play&&skid&&!low)}
 /* how to play: road-sign guide */
 function howTo(tab=0){const T0=['Controls','Do','Don’t','Tips'],row=(c,i,t,d)=>`<div class="gr"><b class="${c}"><span>${i}</span></b><div><strong>${t}</strong><br><small>${d}</small></div></div>`;
 const body=[[['key','▲','Drive','W or ↑, or the ▲ button'],['key','▼','Brake and reverse','S or ↓, or the ▼ button'],['key','◀▶','Steer','A and D, arrows, or ◀ ▶'],['key','␣','Handbrake','Space bar'],['key','C','Camera','Change the view'],['key','H','Horn','Give a friendly beep'],['key','Ⅱ','Pause','Esc, or the pause button']],
@@ -4852,7 +4889,7 @@ else{spin+=dt*.12;{const r=7.5;cam.position.set(4.5+Math.sin(spin)*r,1.7+Math.si
 if(eg){out.gain.value=S.vol;const s=Math.abs(me.v||0);osc.frequency.value=40+(s%10)*7+s*1.5;eg.gain.value=state=='play'?(keys.KeyW||keys.ArrowUp?.12:.05):0}
 ai.forEach(c=>{const v=!gar&&c.c.position.distanceTo(cam.position)<(touch?65:170);c.c.children.forEach(k=>k.visible=v)});
 for(const p of peds){p.g.visible=!!p.mix&&!gar&&p.on&&!(p.gone>0)&&p.g.position.distanceTo(cam.position)<(touch?60:130);if(p.g.visible&&!p.down&&state=='play')p.mix.update(dt*(p.pause>0?0:p.v/1.4))}
-if(diners){diners.w.visible=Math.hypot(cam.position.x-150,cam.position.z-150)<(touch?100:220);if(diners.w.visible)diners.mix.update(dt)}cull();ren.render(scene,cam)});
+if(diners){diners.w.visible=Math.hypot(cam.position.x-150,cam.position.z-150)<(touch?100:220);if(diners.w.visible)diners.mix.update(dt)}fxTick(dt);cull();ren.render(scene,cam)});
 </script>
 <script>(async()=>{const box=document.querySelector('#ui .p');try{const res=await fetch('data.js');if(!res.ok)throw new Error('data.js is missing ('+res.status+')');let got=0;const rd=res.body.getReader(),parts=[];for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;box.textContent='Loading city… '+(got/1e6).toFixed(1)+' MB'}
 const d=document.createElement('script');d.textContent=await new Blob(parts).text();document.body.append(d);d.remove();box.textContent='Starting engine…';for(const k in A){if(!A[k].startsWith('H4sI'))continue;const zip=Uint8Array.from(atob(A[k]),c=>c.charCodeAt(0)),u=new Uint8Array(await new Response(new Blob([zip]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());let t='';for(let i=0;i<u.length;i+=32768)t+=String.fromCharCode.apply(null,u.subarray(i,i+32768));A[k]=btoa(t)}const m=document.createElement('script');m.textContent=document.getElementById('main').textContent;document.body.append(m)}catch(e){document.body.append('Could not load the game: '+e.message+'. Check your connection, then ');const r=document.createElement('button');r.textContent='Try again';r.onclick=()=>location.reload();document.body.append(r)}})()</script><script>if('serviceWorker'in navigator&&location.protocol=='https:')navigator.serviceWorker.register('sw.js').catch(()=>{})</script></body></html>

@@ -4998,7 +4998,26 @@ const dot=(x,z,col,r=4)=>{c.fillStyle=col;c.beginPath();c.arc(...P(x,z),r,0,7);c
 function resize(){ren.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.fov=cam.aspect<1?80:65;cam.updateProjectionMatrix()}onresize=resize;resize();
 let last=performance.now(),acc=0,spin=0;const goal=new T.Vector3();
 boot();
-ren.setAnimationLoop(now=>{const dt=Math.min((now-last)/1000,.1);last=now;acc+=dt;
+/* ---- perf overlay, only with ?perf: reads the game, moves only the camera and sun in the menu ---- */
+const PERF=/[?&]perf\b/.test(location.search)&&(()=>{ren.info.autoReset=false;
+const SPOTS=[['long-street',4.5,2.9,-290,4.5,290],['residential-street',-204.5,2.9,250,-204.5,150],['open-park',200,4,200,250,250],['map-edge-outward',300,3,0,600,0],['edge-road',300,2.9,-280,300,280],['downtown',4.5,2.9,-60,4.5,60]];
+const el=document.createElement('pre');el.style.cssText='position:fixed;left:8px;bottom:8px;z-index:99;margin:0;padding:6px 8px;background:#000c;color:#7f7;font:11px monospace;pointer-events:none';document.body.append(el);
+let spot=-1,run=null,prev=0,ms=0,t0=0,win=[],shown=0;
+const save=(name,url)=>{const a=document.createElement('a');a.href=url;a.download=name;a.click()};
+const go=i=>{spot=i;win=[];$('ui').style.visibility=i<0?'':'hidden'};
+const rec=()=>{run={i:0,t:performance.now(),f:[],out:[]};go(0)};
+addEventListener('keydown',e=>{if(G||e.target.tagName=='INPUT')return;const n=/^Digit([0-6])$/.exec(e.code);if(n&&!run)go(+n[1]-1);if(e.code=='KeyB'&&!run)rec()});
+return{begin(now){ren.info.reset();ms=prev?now-prev:0;prev=now;t0=performance.now()},
+view(){if(spot<0||G)return;const[,x,y,z,tx,tz]=SPOTS[spot];cam.clearViewOffset();cam.position.set(x,y,z);cam.lookAt(tx,1.4,tz);sun.position.set(x+50,45,z+20);sun.target.position.set(x,0,z)},
+end(){const t=performance.now(),r=ren.info.render,m=ren.info.memory,d={calls:r.calls,tris:r.triangles,ms,cpu:t-t0,geo:m.geometries,tex:m.textures};
+win.push([t,ms]);while(win[0][0]<t-5000)win.shift();
+if(t-shown>250){shown=t;el.textContent=`${spot<0?'live':SPOTS[spot][0]}${run?'  RECORDING':''}\ncalls ${d.calls}\ntriangles ${d.tris}\nframe ${(win.reduce((a,w)=>a+w[1],0)/win.length).toFixed(1)} ms (cpu ${d.cpu.toFixed(1)})\nlongest 5s ${Math.max(...win.map(w=>w[1])).toFixed(1)} ms\ngeometries ${d.geo}\ntextures ${d.tex}${G?'':'\n1-6 spot, 0 exit, B record all'}`}
+if(!run)return;const age=t-run.t;if(age<2000)return;run.f.push(d);if(age<7000)return;
+const f=run.f,avg=k=>+(f.reduce((a,v)=>a+v[k],0)/f.length).toFixed(2),max=k=>Math.max(...f.map(v=>v[k])),name=SPOTS[run.i][0];
+run.out.push({spot:name,frames:f.length,calls:avg('calls'),callsMax:max('calls'),triangles:avg('tris'),trianglesMax:max('tris'),frameMs:avg('ms'),longestMs:+max('ms').toFixed(1),cpuMs:avg('cpu'),geometries:max('geo'),textures:max('tex'),heapMB:performance.memory?Math.round(performance.memory.usedJSHeapSize/1e6):null});
+save(name+'.png',ren.domElement.toDataURL('image/png'));
+if(++run.i<SPOTS.length){run.f=[];run.t=performance.now();go(run.i)}else{save('baseline.json','data:application/json,'+encodeURIComponent(JSON.stringify({night,gfx:S.gfx??1,touch,pixelRatio:ren.getPixelRatio(),width:innerWidth,height:innerHeight,userAgent:navigator.userAgent,spots:run.out},null,1)));run=null;go(-1)}}}})();
+ren.setAnimationLoop(now=>{const dt=Math.min((now-last)/1000,.1);last=now;if(PERF)PERF.begin(now);acc+=dt;
 const live=()=>G&&(state=='play'||G.mode=='race'&&state=='paused');
 while(acc>1/60){if(live())step(1/60);acc-=1/60}
 lm.forEach((l,a)=>l.forEach((m,c)=>m.color.setHex(phase(a)==c?[0xff2a2a,0xffb300,0x22ff66][c]:0x222222)));
@@ -5008,9 +5027,10 @@ cam.clearViewOffset();const d=view?-.2:8,h=view?1.7:2.9;goal.set(me.x-fx*d,h+H(m
 sun.position.set(me.x+50,45,me.z+20);sun.target.position.set(me.x,0,me.z);carLights(me.x,me.z,me.h);if(state=='play')hud()}
 else{spin+=dt*.12;{const r=7.5;cam.position.set(4.5+Math.sin(spin)*r,1.7+Math.sin(spin*.7)*.5,-40+Math.cos(spin)*r)}cam.lookAt(4.5,.8,-40);const w=innerWidth,h=innerHeight;w>h?cam.setViewOffset(w,h,-w*.17,0,w,h):cam.setViewOffset(w,h,0,h*.14,w,h);carLights(4.5,-40,0);sun.position.set(40,45,-20);sun.target.position.set(4.5,0,-40)}
 if(eg){out.gain.value=S.vol;const s=Math.abs(me.v||0);osc.frequency.value=40+(s%10)*7+s*1.5;eg.gain.value=state=='play'?(keys.KeyW||keys.ArrowUp?.12:.05):0}
+if(PERF)PERF.view();
 ai.forEach(c=>{const v=!gar&&c.c.position.distanceTo(cam.position)<(touch?65:170);c.c.children.forEach(k=>k.visible=v)});
 for(const p of peds){p.g.visible=!!p.mix&&!gar&&p.on&&!(p.gone>0)&&p.g.position.distanceTo(cam.position)<(touch?60:130);if(p.g.visible&&!p.down&&state=='play')p.mix.update(dt*(p.pause>0?0:p.v/1.4))}
-if(diners){diners.w.visible=Math.hypot(cam.position.x-150,cam.position.z-150)<(touch?100:220);if(diners.w.visible)diners.mix.update(dt)}fxTick(dt);cull();upTick(dt);ren.render(scene,cam);bloom()});
+if(diners){diners.w.visible=Math.hypot(cam.position.x-150,cam.position.z-150)<(touch?100:220);if(diners.w.visible)diners.mix.update(dt)}fxTick(dt);cull();upTick(dt);ren.render(scene,cam);bloom();if(PERF)PERF.end()});
 </script>
 <script>(async()=>{const box=document.querySelector('#ui .p');try{const res=await fetch('data.js');if(!res.ok)throw new Error('data.js is missing ('+res.status+')');let got=0;const rd=res.body.getReader(),parts=[];for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;box.textContent='Loading city… '+(got/1e6).toFixed(1)+' MB'}
 const d=document.createElement('script');d.textContent=await new Blob(parts).text();document.body.append(d);d.remove();box.textContent='Starting engine…';for(const k in A){if(!A[k].startsWith('H4sI'))continue;const zip=Uint8Array.from(atob(A[k]),c=>c.charCodeAt(0)),u=new Uint8Array(await new Response(new Blob([zip]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());let t='';for(let i=0;i<u.length;i+=32768)t+=String.fromCharCode.apply(null,u.subarray(i,i+32768));A[k]=btoa(t)}const m=document.createElement('script');m.textContent=document.getElementById('main').textContent;document.body.append(m)}catch(e){document.body.append('Could not load the game: '+e.message+'. Check your connection, then ');const r=document.createElement('button');r.textContent='Try again';r.onclick=()=>location.reload();document.body.append(r)}})()</script><script>if('serviceWorker'in navigator&&location.protocol=='https:')navigator.serviceWorker.register('sw.js').catch(()=>{})</script></body></html>

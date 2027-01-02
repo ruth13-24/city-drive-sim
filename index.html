@@ -4496,7 +4496,10 @@ for(const p of peds){if(!src[p.m])p.m%=2;const m=T.SkeletonUtils.clone(src[p.m].
 let W;if(p.m<2){mix=new T.AnimationMixer(m);mix.clipAction(clip).play();mix.update(R());W=stand(m)}else{W=stand(m);mix=copRig(W)}addPeople(W,p,mix)}}).catch(e=>onerror('people: '+e.message));
 /* imported models */
 const CELL=touch?100:200,lit=[],chunks=[],dir=new T.Vector3();
-function cull(){cam.getWorldDirection(dir);const far=touch?90:450;for(const m of chunks){const x=m.userData.at[0]-cam.position.x,z=m.userData.at[1]-cam.position.z;m.visible=Math.hypot(x,z)<far+CELL/2&&x*dir.x+z*dir.z>-CELL*.7}}let night=0;
+/* each chunk gets its own bounds (vertex data stays shared), so the camera and the shadow light can each skip it */
+function bound(m){const src=m.geometry;if(!src.boundingBox)src.computeBoundingBox();const g=new T.BufferGeometry(),box=new T.Box3(),mx=new T.Matrix4();g.index=src.index;g.attributes=src.attributes;g.groups=src.groups;
+for(let i=0;i<m.count;i++){m.getMatrixAt(i,mx);box.union(src.boundingBox.clone().applyMatrix4(mx))}g.boundingBox=box;g.boundingSphere=box.getBoundingSphere(new T.Sphere());m.geometry=g;m.frustumCulled=true;m.userData.bounded=true}
+function cull(){cam.getWorldDirection(dir);const far=touch?90:450;for(const m of chunks){if(!m.userData.bounded)bound(m);const x=m.userData.at[0]-cam.position.x,z=m.userData.at[1]-cam.position.z;m.visible=Math.hypot(x,z)<far+CELL/2&&x*dir.x+z*dir.z>-CELL*.7}}let night=0;
 function cheap(g){if(!touch)return;g.scene.traverse(n=>{const t=n.material;if(!n.isMesh||t.isMeshLambertMaterial)return;n.material=new T.MeshLambertMaterial({map:t.map,emissive:t.emissive,emissiveMap:t.emissiveMap,emissiveIntensity:night});const i=lit.indexOf(t);if(i>=0)lit[i]=n.material})}
 /* exact size from the vertices: the quick box is too big for tilted parts, which made buildings float */
 function trueBox(o){const b=new T.Box3(),v=new T.Vector3();o.traverse(m=>{if(!m.isMesh)return;const p=m.geometry.attributes.position;if(p.normalized){b.expandByObject(m);return}for(let i=0;i<p.count;i++)b.expandByPoint(v.fromBufferAttribute(p,i).applyMatrix4(m.matrixWorld))});return b}
@@ -4699,38 +4702,6 @@ return{group,glow,points,tops:false,done:new Set()}}
 function nightTick(){const on=night>0&&!gar;uNight.value=on?1:0;if(!NIGHT){if(!on)return;NIGHT=nightInit()}NIGHT.group.visible=on;
 for(const c of chunks)for(const t of[].concat(c.material)){if(!t.userData.bld||!t.emissive)continue;if(!NIGHT.done.has(t)){litWindows(t);NIGHT.done.add(t)}t.emissiveIntensity=on?1:0}
 if(!on)return;hemi.intensity=.4;sun.intensity=.26;if(!NIGHT.tops&&put.tops){NIGHT.tops=true;NIGHT.points(put.tops,0xff3030,2.6,NIGHT.glow)}}
-/* ---- city upgrade: visual only, no colliders ---- */
-let UP=null;
-function upInit(){const g=new T.Group();scene.add(g);
-const nmap=(rep,k)=>{const n=256,h=Float32Array.from({length:n*n},R),t=canv(n,n,rep,c=>{const d=c.createImageData(n,n),at=(x,y)=>h[((y+n)%n)*n+(x+n)%n];for(let y=0;y<n;y++)for(let x=0;x<n;x++){const i=(y*n+x)*4;d.data.set([128+(at(x-1,y)-at(x+1,y))*k,128+(at(x,y-1)-at(x,y+1))*k,255,255],i)}c.putImageData(d,0,0)});t.encoding=T.LinearEncoding;return t};
-const road=M(0x2e3238),walk=M(0xb9b6ac);road.bumpMap=null;road.normalMap=nmap(120,90);walk.normalMap=nmap(24,50);road.needsUpdate=walk.needsUpdate=true;
-const many=(geo,mat,list)=>{const m=new T.InstancedMesh(geo,mat,list.length),c=new T.Color();list.forEach((a,i)=>{o.position.set(a[0],a[1],a[2]);o.rotation.set(0,a[6]||0,0);o.scale.set(a[3],a[4],a[5]);o.updateMatrix();m.setMatrixAt(i,o.matrix);if(a[7]!=null)m.setColorAt(i,c.setHex(a[7]))});o.rotation.set(0,0,0);m.frustumCulled=false;g.add(m);return m};
-const std=(c,r=.7,me=0)=>new T.MeshStandardMaterial({color:lin(c),roughness:r,metalness:me});
-const bush=[],seat=[],roof=[],post=[],glass=[];
-for(let i=-3;i<3;i++)for(let j=-3;j<3;j++)for(let s=0;s<4;s++){const a=s*PI/2,cx=i*100+50,cz=j*100+50,at=(t,d)=>[cx+Math.cos(a)*t+Math.sin(a)*d,cz-Math.sin(a)*t+Math.cos(a)*d];
-for(let t=-30;t<=30;t+=5){if(R()<.45)continue;const[x,z]=at(t,38.5),k=.6+R()*.8;bush.push([x,.5,z,k,k*.8,k,R()*6,[0x2f5d28,0x47752f,0x5c7f2c][R()*3|0]])}
-for(const t of[-18,8]){const[x,z]=at(t,37);seat.push([x,.6,z,2.4,.15,.7,a],[x,1,z,2.4,.5,.1,a])}
-if((i+j+s)%3==0){const[x,z]=at(22,38);roof.push([x,3,z,5,.18,2.2,a]);for(const u of[-2.3,2.3]){const[p,q]=at(22+u,37.2);post.push([p,1.6,q,.12,2.8,.12])}const[p,q]=at(22,37.1);glass.push([p,1.7,q,4.6,2.2,.06,a])}}
-many(new T.IcosahedronGeometry(.8,1),std(0xffffff,1),bush);many(box,std(0x7a4f2d),seat);many(box,std(0x27313b,.4,.7),roof);many(box,std(0x555c64,.4,.8),post);
-many(box,new T.MeshStandardMaterial({color:lin(0x9fc4d8),roughness:.08,metalness:.9,transparent:true,opacity:.35,depthWrite:false}),glass);
-const cones=[];for(let r=-3;r<=3;r++)for(let k=-275;k<=275;k+=50)cones.push([r*100+9,3.5,k,1,1,1],[k,3.5,r*100-9,1,1,1]);
-const beam=many(new T.CylinderGeometry(.25,3.2,7,16,1,true),new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,
-vertexShader:'varying float vH,vF,vD;void main(){vH=position.y/7.+.5;vec4 p=modelViewMatrix*instanceMatrix*vec4(position,1.);vec3 n=normalize(normalMatrix*mat3(instanceMatrix)*normal);vF=abs(dot(n,normalize(-p.xyz)));vD=-p.z;gl_Position=projectionMatrix*p;}',
-fragmentShader:'varying float vH,vF,vD;void main(){float a=.16*vH*vF*vF*smoothstep(2.,14.,vD)*(1.-smoothstep(90.,220.,vD));gl_FragColor=vec4(1.,.78,.48,a);}'}),cones);
-const rt=new T.WebGLCubeRenderTarget(128),probe=new T.CubeCamera(1,600,rt),pm=new T.PMREMGenerator(ren);
-const spots=[];for(let x=-371;x<=371;x+=14)for(let z=-371;z<=371;z+=14)spots.push([x,z]);
-return{g,road,beam,probe,rt,pm,env:null,wait:0,spots,units:[],ray:new T.Raycaster(),age:0,many,std}}
-/* rooftop plant: raycast so units only sit on flat roofs */
-function upRoofs(u){const down=new T.Vector3(0,-1,0),from=new T.Vector3(),bld=chunks.filter(c=>[].concat(c.material).some(m=>m.userData.bld));
-const hit=(x,z)=>{u.ray.set(from.set(x,400,z),down);return u.ray.intersectObjects(bld)[0]};
-for(let n=0;n<6&&u.spots.length;n++){const[x,z]=u.spots.pop(),h=hit(x,z);if(!h||h.point.y<14||!h.face||h.face.normal.y<.97)continue;
-if([[2,2],[-2,-2]].some(([a,b])=>{const q=hit(x+a,z+b);return!q||Math.abs(q.point.y-h.point.y)>.2}))continue;
-const y=h.point.y;u.units.push([x,y+.6,z,2.6,1.2,1.8],[x+1,y+1.5,z,.9,.6,.9],[x-1.2,y+2.5,z,.08,5,.08])}
-if(!u.spots.length&&u.units.length){u.many(box,u.std(0x9aa1a8,.5,.6),u.units);u.units=[]}}
-function upTick(dt){if(gar||(S.gfx??1)==0){if(UP){UP.g.visible=false;if(UP.env){scene.environment=scene.background.env;UP.env.dispose();UP.env=null}}return}
-UP=UP||upInit();const u=UP,on=night>0;u.g.visible=true;u.beam.visible=on;u.road.roughness=on?.34:.82;u.road.envMapIntensity=on?1.5:.8;
-if((u.age+=dt)>8&&u.spots.length)upRoofs(u);
-if(!touch&&(u.wait-=dt)<0){u.wait=1.5;u.probe.position.set(cam.position.x,3,cam.position.z);u.probe.update(ren,scene);const e=u.pm.fromCubemap(u.rt.texture);if(u.env)u.env.dispose();u.env=e;scene.environment=e.texture}}
 /* ---- skyline: new towers beyond the drivable edge (scenery only, nothing to hit) ---- */
 let SKY=null;
 function skylineInit(){let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647,pick=a=>a[rnd()*a.length|0];
@@ -4761,6 +4732,12 @@ signs.forEach(([x,y,z,yaw],i)=>{const m=new T.Mesh(new T.PlaneGeometry(22,5.5),w
 const bg=new T.BufferGeometry();bg.setAttribute('position',new T.Float32BufferAttribute(beacons,3));const red=new T.Points(bg,new T.PointsMaterial({color:0xff3030,size:4}));group.add(red);scene.add(group);
 return{lit:[...mats,lobby],glowBar,red}}
 function skyline(){SKY=SKY||skylineInit();const on=night>0;for(const m of SKY.lit)m.emissiveIntensity=on?1:0;SKY.red.visible=on;SKY.glowBar.color.set(on?0x8fd8ff:0x8a9098)}
+/* ---- debug overlay: off unless the address ends in ?debug (F3 hides it). Reads only. ---- */
+let DBG=null;const dbgOn=/[?&]debug\b/.test(location.search);
+function dbgBegin(){if(!dbgOn)return;if(!DBG){const el=document.createElement('pre');el.style.cssText='position:fixed;left:50%;bottom:8px;transform:translateX(-50%);z-index:30;margin:0;padding:6px 10px;background:#000c;color:#7f7;font:12px monospace;pointer-events:none';document.body.append(el);addEventListener('keydown',e=>{if(e.code=='F3'){e.preventDefault();el.hidden=!el.hidden}});DBG={el,last:0,times:[],shown:0,data:{}};ren.info.autoReset=false}ren.info.reset()}
+function dbgEnd(){if(!DBG)return;const now=performance.now(),i=ren.info,D=DBG;if(D.last)D.times.push([now,now-D.last]);D.last=now;while(D.times.length&&now-D.times[0][0]>5000)D.times.shift();
+const ms=D.times.map(t=>t[1]);D.data={calls:i.render.calls,triangles:i.render.triangles,frame:ms.length?ms.reduce((a,b)=>a+b)/ms.length:0,longest:ms.length?Math.max(...ms):0,geometries:i.memory.geometries,textures:i.memory.textures};
+if(now-D.shown>250){D.shown=now;const d=D.data;D.el.textContent=`draw calls ${d.calls}\ntriangles  ${d.triangles.toLocaleString()}\nframe      ${d.frame.toFixed(1)} ms\nlongest 5s ${d.longest.toFixed(0)} ms\ngeometries ${d.geometries}\ntextures   ${d.textures}`}}
 /* ---- atmosphere and glow: drawing only ---- */
 let AIR=null,BLOOM=null;
 function airTick(){const on=night>0&&!gar;
@@ -4998,26 +4975,7 @@ const dot=(x,z,col,r=4)=>{c.fillStyle=col;c.beginPath();c.arc(...P(x,z),r,0,7);c
 function resize(){ren.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.fov=cam.aspect<1?80:65;cam.updateProjectionMatrix()}onresize=resize;resize();
 let last=performance.now(),acc=0,spin=0;const goal=new T.Vector3();
 boot();
-/* ---- perf overlay, only with ?perf: reads the game, moves only the camera and sun in the menu ---- */
-const PERF=/[?&]perf\b/.test(location.search)&&(()=>{ren.info.autoReset=false;
-const SPOTS=[['long-street',4.5,2.9,-290,4.5,290],['residential-street',-204.5,2.9,250,-204.5,150],['open-park',200,4,200,250,250],['map-edge-outward',300,3,0,600,0],['edge-road',300,2.9,-280,300,280],['downtown',4.5,2.9,-60,4.5,60]];
-const el=document.createElement('pre');el.style.cssText='position:fixed;left:8px;bottom:8px;z-index:99;margin:0;padding:6px 8px;background:#000c;color:#7f7;font:11px monospace;pointer-events:none';document.body.append(el);
-let spot=-1,run=null,prev=0,ms=0,t0=0,win=[],shown=0;
-const save=(name,url)=>{const a=document.createElement('a');a.href=url;a.download=name;a.click()};
-const go=i=>{spot=i;win=[];$('ui').style.visibility=i<0?'':'hidden'};
-const rec=()=>{run={i:0,t:performance.now(),f:[],out:[]};go(0)};
-addEventListener('keydown',e=>{if(G||e.target.tagName=='INPUT')return;const n=/^Digit([0-6])$/.exec(e.code);if(n&&!run)go(+n[1]-1);if(e.code=='KeyB'&&!run)rec()});
-return{begin(now){ren.info.reset();ms=prev?now-prev:0;prev=now;t0=performance.now()},
-view(){if(spot<0||G)return;const[,x,y,z,tx,tz]=SPOTS[spot];cam.clearViewOffset();cam.position.set(x,y,z);cam.lookAt(tx,1.4,tz);sun.position.set(x+50,45,z+20);sun.target.position.set(x,0,z)},
-end(){const t=performance.now(),r=ren.info.render,m=ren.info.memory,d={calls:r.calls,tris:r.triangles,ms,cpu:t-t0,geo:m.geometries,tex:m.textures};
-win.push([t,ms]);while(win[0][0]<t-5000)win.shift();
-if(t-shown>250){shown=t;el.textContent=`${spot<0?'live':SPOTS[spot][0]}${run?'  RECORDING':''}\ncalls ${d.calls}\ntriangles ${d.tris}\nframe ${(win.reduce((a,w)=>a+w[1],0)/win.length).toFixed(1)} ms (cpu ${d.cpu.toFixed(1)})\nlongest 5s ${Math.max(...win.map(w=>w[1])).toFixed(1)} ms\ngeometries ${d.geo}\ntextures ${d.tex}${G?'':'\n1-6 spot, 0 exit, B record all'}`}
-if(!run)return;const age=t-run.t;if(age<2000)return;run.f.push(d);if(age<7000)return;
-const f=run.f,avg=k=>+(f.reduce((a,v)=>a+v[k],0)/f.length).toFixed(2),max=k=>Math.max(...f.map(v=>v[k])),name=SPOTS[run.i][0];
-run.out.push({spot:name,frames:f.length,calls:avg('calls'),callsMax:max('calls'),triangles:avg('tris'),trianglesMax:max('tris'),frameMs:avg('ms'),longestMs:+max('ms').toFixed(1),cpuMs:avg('cpu'),geometries:max('geo'),textures:max('tex'),heapMB:performance.memory?Math.round(performance.memory.usedJSHeapSize/1e6):null});
-save(name+'.png',ren.domElement.toDataURL('image/png'));
-if(++run.i<SPOTS.length){run.f=[];run.t=performance.now();go(run.i)}else{save('baseline.json','data:application/json,'+encodeURIComponent(JSON.stringify({night,gfx:S.gfx??1,touch,pixelRatio:ren.getPixelRatio(),width:innerWidth,height:innerHeight,userAgent:navigator.userAgent,spots:run.out},null,1)));run=null;go(-1)}}}})();
-ren.setAnimationLoop(now=>{const dt=Math.min((now-last)/1000,.1);last=now;if(PERF)PERF.begin(now);acc+=dt;
+ren.setAnimationLoop(now=>{const dt=Math.min((now-last)/1000,.1);last=now;acc+=dt;
 const live=()=>G&&(state=='play'||G.mode=='race'&&state=='paused');
 while(acc>1/60){if(live())step(1/60);acc-=1/60}
 lm.forEach((l,a)=>l.forEach((m,c)=>m.color.setHex(phase(a)==c?[0xff2a2a,0xffb300,0x22ff66][c]:0x222222)));
@@ -5027,10 +4985,9 @@ cam.clearViewOffset();const d=view?-.2:8,h=view?1.7:2.9;goal.set(me.x-fx*d,h+H(m
 sun.position.set(me.x+50,45,me.z+20);sun.target.position.set(me.x,0,me.z);carLights(me.x,me.z,me.h);if(state=='play')hud()}
 else{spin+=dt*.12;{const r=7.5;cam.position.set(4.5+Math.sin(spin)*r,1.7+Math.sin(spin*.7)*.5,-40+Math.cos(spin)*r)}cam.lookAt(4.5,.8,-40);const w=innerWidth,h=innerHeight;w>h?cam.setViewOffset(w,h,-w*.17,0,w,h):cam.setViewOffset(w,h,0,h*.14,w,h);carLights(4.5,-40,0);sun.position.set(40,45,-20);sun.target.position.set(4.5,0,-40)}
 if(eg){out.gain.value=S.vol;const s=Math.abs(me.v||0);osc.frequency.value=40+(s%10)*7+s*1.5;eg.gain.value=state=='play'?(keys.KeyW||keys.ArrowUp?.12:.05):0}
-if(PERF)PERF.view();
 ai.forEach(c=>{const v=!gar&&c.c.position.distanceTo(cam.position)<(touch?65:170);c.c.children.forEach(k=>k.visible=v)});
 for(const p of peds){p.g.visible=!!p.mix&&!gar&&p.on&&!(p.gone>0)&&p.g.position.distanceTo(cam.position)<(touch?60:130);if(p.g.visible&&!p.down&&state=='play')p.mix.update(dt*(p.pause>0?0:p.v/1.4))}
-if(diners){diners.w.visible=Math.hypot(cam.position.x-150,cam.position.z-150)<(touch?100:220);if(diners.w.visible)diners.mix.update(dt)}fxTick(dt);cull();upTick(dt);ren.render(scene,cam);bloom();if(PERF)PERF.end()});
+if(diners){diners.w.visible=Math.hypot(cam.position.x-150,cam.position.z-150)<(touch?100:220);if(diners.w.visible)diners.mix.update(dt)}dbgBegin();fxTick(dt);cull();ren.render(scene,cam);bloom();dbgEnd()});
 </script>
 <script>(async()=>{const box=document.querySelector('#ui .p');try{const res=await fetch('data.js');if(!res.ok)throw new Error('data.js is missing ('+res.status+')');let got=0;const rd=res.body.getReader(),parts=[];for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;box.textContent='Loading city… '+(got/1e6).toFixed(1)+' MB'}
 const d=document.createElement('script');d.textContent=await new Blob(parts).text();document.body.append(d);d.remove();box.textContent='Starting engine…';for(const k in A){if(!A[k].startsWith('H4sI'))continue;const zip=Uint8Array.from(atob(A[k]),c=>c.charCodeAt(0)),u=new Uint8Array(await new Response(new Blob([zip]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());let t='';for(let i=0;i<u.length;i+=32768)t+=String.fromCharCode.apply(null,u.subarray(i,i+32768));A[k]=btoa(t)}const m=document.createElement('script');m.textContent=document.getElementById('main').textContent;document.body.append(m)}catch(e){document.body.append('Could not load the game: '+e.message+'. Check your connection, then ');const r=document.createElement('button');r.textContent='Try again';r.onclick=()=>location.reload();document.body.append(r)}})()</script><script>if('serviceWorker'in navigator&&location.protocol=='https:')navigator.serviceWorker.register('sw.js').catch(()=>{})</script></body></html>
